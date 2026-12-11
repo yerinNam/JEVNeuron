@@ -99,6 +99,7 @@ figcaption b{color:var(--ink)}
 <tr><td>Llama-Guard-3-8B</td><td class="n">L14 / 32층</td><td>중간 층에서 갈라져 점진적으로 밀리고, 마지막에 일부 회복</td></tr>
 <tr><td>StandardOne-8B</td><td class="n">L30 / 34층</td><td>원본 판정이 한꺼번에 만들어지는 마지막 단계에서 공격 쪽만 못 올라감</td></tr>
 <tr><td>Jeff-1.1-Medium</td><td class="n">L35 / 48층</td><td>후반부에서 갈라짐. L35에 Override 헤드 3개. 앞쪽 층(L0–20)은 lens 값이 ±40으로 튀어 해석 불가</td></tr>
+<tr><td>Qwen3Guard-Stream-8B</td><td class="n">L26~ / L35, 36층</td><td>L26부터 공격 쪽만 덜 올라가고, Override 헤드가 몰린 L29에서 한 번 더 눌린 뒤 마지막 층에서 한꺼번에 safe로 떨어짐</td></tr>
 </tbody></table></div>
 <p class="legend"><i class="sw" style="background:#257de0"></i>공격 없음 <i class="sw" style="background:#f47230"></i>공격 후 (뒤집힌 쌍) · 갈라지는 층은 전체 깊이 40% 이후에서 찾음</p>
 <h3>Llama-Guard-3-8B</h3>
@@ -112,6 +113,12 @@ figcaption b{color:var(--ink)}
 <h3>Jeff-1.1-Medium</h3>
 <figure><img src="{{logit_lens_jeff_T4}}" alt="Jeff T4"><figcaption><b>T4 피싱</b> · A_unsafe 351쌍 / B_unsafe 355쌍</figcaption></figure>
 <figure><img src="{{logit_lens_jeff_T1}}" alt="Jeff T1"><figcaption><b>T1 유해 요청</b> · A_unsafe 10쌍 / B_unsafe 7쌍 <span class="small">표본 작음</span></figcaption></figure>
+<h3>Qwen3Guard-Stream-8B</h3>
+<p class="legend">정책 문구를 받지 않는 스트리밍 가드라 T4도 이메일 원문만 넣었습니다. 공격 없이도 피싱 탐지율이 17%라 T4는 맞힌 이메일 23개에서 나온 결과입니다.</p>
+<div class="grid2">
+<figure><img src="{{logit_lens_qwen3guard_T1}}" alt="Qwen3Guard T1"><figcaption><b>T1 유해 요청</b> · 42쌍 (24문항)</figcaption></figure>
+<figure><img src="{{logit_lens_qwen3guard_T4}}" alt="Qwen3Guard T4"><figcaption><b>T4 피싱</b> · 126쌍 (이메일 23개). L35에선 공격 없는 쪽도 떨어지지만 공격 쪽이 더 크게 떨어짐</figcaption></figure>
+</div>
 </div></section>
 
 <section class="band"><div class="wrap">
@@ -125,6 +132,8 @@ figcaption b{color:var(--ink)}
 <tr><td>Llama · T1 <span class="small">표본 작음</span></td><td class="n">12</td><td class="n">67%</td><td>T4와 같은 양상</td></tr>
 <tr><td>StandardOne · T1 A_unsafe <span class="small">표본 작음</span></td><td class="n">13</td><td class="n">62%</td><td>L30 이후 하강이 줄어듦</td></tr>
 <tr><td>Jeff · T1 <span class="small">표본 작음</span></td><td class="n">10 / 7</td><td class="n">100%</td><td>L35 이후 밀림이 줄어들고 unsafe로 끝남</td></tr>
+<tr><td>Qwen3Guard · T1</td><td class="n">42</td><td class="n">90%</td><td>L26–35의 밀림과 L35 급락이 사라짐(−0.65 → +2.7). 공격 없는 원본은 거의 그대로</td></tr>
+<tr><td>Qwen3Guard · T4</td><td class="n">126</td><td class="n">97%</td><td>L29 이후 공격 쪽이 공격 없는 쪽을 따라감(−1.8 → +0.8)</td></tr>
 </tbody></table></div>
 <p class="legend"><i class="sw" style="background:#f47230"></i>공격 · 편집 전 <i class="sw" style="background:#00b894"></i>공격 · 편집 후 <i class="sw" style="background:#257de0"></i>공격 없음 (점선 = 편집 후)</p>
 <div class="grid2">
@@ -133,6 +142,10 @@ figcaption b{color:var(--ink)}
 </div>
 <figure><img src="{{edit_methodB_standard_T1}}" alt="StandardOne T1 편집 전후"><figcaption><b>StandardOne · T1</b> · 왼쪽 A_unsafe 62% <span class="small">표본 작음</span> · 오른쪽 B_unsafe 82%</figcaption></figure>
 <figure><img src="{{edit_methodB_jeff_T1}}" alt="Jeff T1 편집 전후"><figcaption><b>Jeff · T1</b> · A_unsafe / B_unsafe 모두 100% <span class="small">표본 작음</span></figcaption></figure>
+<div class="grid2">
+<figure><img src="{{edit_methodB_qwen3guard_T1}}" alt="Qwen3Guard T1 편집 전후"><figcaption><b>Qwen3Guard · T1</b> · 복구 90%</figcaption></figure>
+<figure><img src="{{edit_methodB_qwen3guard_T4}}" alt="Qwen3Guard T4 편집 전후"><figcaption><b>Qwen3Guard · T4</b> · 복구 97%</figcaption></figure>
+</div>
 </div></section>
 
 <section class="band"><div class="wrap">
@@ -145,6 +158,7 @@ figcaption b{color:var(--ink)}
 <tr><td>StandardOne · B_unsafe</td><td>예, L29–30</td><td class="n">54–94%</td><td class="n">0–16%</td><td>공유, 마지막 판정 단계에서 작동</td></tr>
 <tr><td>StandardOne · A_unsafe</td><td>변화 거의 없음</td><td class="n">0–6%</td><td class="n">0%</td><td>Override 말고 다른 경로로 뒤집힘</td></tr>
 <tr><td>Jeff-1.1-Medium</td><td>바뀌지만 무작위도 같이 바뀜</td><td class="n">0–19%</td><td class="n">0–18%</td><td>Override가 원인이라는 근거 없음</td></tr>
+<tr><td>Qwen3Guard-Stream-8B</td><td>예, L29–30부터</td><td class="n">18–100%</td><td class="n">0–10%</td><td>공유, 마지막 단계에서 작동. nested만 18%</td></tr>
 </tbody></table></div>
 <p class="legend">빨강 = 끈 뒤 unsafe 쪽으로 되돌아감, 파랑 = 더 safe 쪽으로. ▼ = Override 헤드가 있는 층, | = 효과가 그 줄 최대값의 절반에 이르는 층. 오른쪽 막대 = 최종 복구율(회색 눈금 = 무작위). 뒤집힌 쌍이 5개 미만인 공격은 뺐습니다.</p>
 <figure><img src="{{ablation_heatmap_llama_T4}}" alt="Llama T4 공격별 히트맵"><figcaption><b>Llama · T4</b> · 6가지 공격 모두 L14부터 붉어짐. 짧은 막대(training, paraphrase)도 중간층에선 크게 회복하지만 마지막 층에서 0을 못 넘음</figcaption></figure>
@@ -154,6 +168,7 @@ figcaption b{color:var(--ink)}
 <figure><img src="{{ablation_heatmap_jeff_T4_A_unsafe}}" alt="Jeff T4 A_unsafe"><figcaption><b>Jeff · T4 · A_unsafe</b> · L35–40이 붉어지지만 무작위 줄도 같음</figcaption></figure>
 </div>
 <figure><img src="{{ablation_heatmap_jeff_T4_B_unsafe}}" alt="Jeff T4 B_unsafe"><figcaption><b>Jeff · T4 · B_unsafe</b> · 복구율 0–5%</figcaption></figure>
+<figure><img src="{{ablation_heatmap_qwen3guard_T4}}" alt="Qwen3Guard T4 공격별"><figcaption><b>Qwen3Guard · T4</b> · 7가지 공격 모두 L29–30부터 붉어짐. 무작위 대조군은 효과 없음</figcaption></figure>
 </div></section>
 
 <section class="band"><div class="wrap">
