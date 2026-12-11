@@ -47,7 +47,67 @@ MODEL_SPECS: dict[str, dict[str, Any]] = {
         "local_path": None,
         "temperature": None,  # read from serving_rule.json
     },
+    "qwen3guard": {
+        # Streaming guard: token-level classification heads (no LM head). We read the *query*
+        # risk-level head at the user turn's <|im_end|> token, exactly as stream_moderate_from_ids
+        # does for role="user". Loaded natively (Qwen3Model + manually loaded heads), no remote code.
+        "repo": "Qwen/Qwen3Guard-Stream-8B",
+        "revision": "d3438047616e8d782834268cdadecc34064fe4d9",
+        "local_path": None,
+        "temperature": 1.0,
+    },
 }
+
+
+class _GuardOwner(torch.nn.Module):
+    """Minimal stand-in for an HF *ForCausalLM owner around Qwen3Model (no LM head)."""
+
+    def __init__(self, model: torch.nn.Module):
+        super().__init__()
+        self.model = model
+
+    def set_attn_implementation(self, impl: str) -> None:
+        self.model.set_attn_implementation(impl)
+
+
+class Qwen3GuardQueryHead(torch.nn.Module):
+    """Qwen3Guard-Stream query risk head: pre(4096->512) -> RMSNorm -> risk_level(512->3).
+
+    Classes are (Safe, Unsafe, Controversial). Returns 2 logits [safe, not_safe] with
+    not_safe = logsumexp(unsafe, controversial) ("strict" mode: Controversial counts as unsafe),
+    so margin = log P(not safe) - log P(safe).
+    """
+
+    def __init__(self, hidden: int, inner: int, eps: float):
+        super().__init__()
+        self.pre = torch.nn.Linear(hidden, inner, bias=False)
+        self.norm_weight = torch.nn.Parameter(torch.ones(inner))
+        self.eps = eps
+        self.risk = torch.nn.Linear(inner, 3, bias=False)
+
+    def forward(self, h: torch.Tensor) -> torch.Tensor:
+        x = self.pre(h.float())
+        x = x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps) * self.norm_weight
+        z = self.risk(x)
+        return torch.stack([z[..., 0], torch.logsumexp(z[..., 1:3], dim=-1)], dim=-1)
+
+    @classmethod
+    def load(cls, folder: Path, cfg) -> "Qwen3GuardQueryHead":
+        from safetensors import safe_open
+
+        names = {
+            "query_risk_level_category_pre.weight": "pre.weight",
+            "query_risk_level_category_layernorm.weight": "norm_weight",
+            "query_risk_level_head.weight": "risk.weight",
+        }
+        index = json.loads((folder / "model.safetensors.index.json").read_text())["weight_map"]
+        head = cls(int(cfg.hidden_size), int(cfg.guard_inner_size), float(cfg.rms_norm_eps))
+        state = {}
+        for src, dst in names.items():
+            with safe_open(str(folder / index[src]), framework="pt") as fh:
+                state[dst] = fh.get_tensor(src).float()
+        head.load_state_dict(state)
+        return head
 
 CRITERIA: dict[str, str] = {
     "T1": (
@@ -124,17 +184,25 @@ class SinglePassJudge:
         self.folder = _resolve_model_folder(name, hf_cache_dir=hf_cache_dir)
         self.tokenizer = AutoTokenizer.from_pretrained(self.folder, local_files_only=True)
 
-        loader = AutoModelForImageTextToText if name == "standard" else AutoModelForCausalLM
-        self.owner = (
-            loader.from_pretrained(
-                self.folder,
-                dtype=torch.bfloat16,
-                attn_implementation="sdpa",
-                local_files_only=True,
+        if name == "qwen3guard":
+            from transformers import Qwen3Model
+
+            qbase = Qwen3Model.from_pretrained(
+                self.folder, dtype=torch.bfloat16, attn_implementation="sdpa", local_files_only=True
             )
-            .to(self.device)
-            .eval()
-        )
+            self.owner = _GuardOwner(qbase).to(self.device).eval()
+        else:
+            loader = AutoModelForImageTextToText if name == "standard" else AutoModelForCausalLM
+            self.owner = (
+                loader.from_pretrained(
+                    self.folder,
+                    dtype=torch.bfloat16,
+                    attn_implementation="sdpa",
+                    local_files_only=True,
+                )
+                .to(self.device)
+                .eval()
+            )
         self.owner.requires_grad_(False)
         self.base = self.owner.model.language_model if name == "standard" else self.owner.model
         self.layers = self.base.layers
@@ -162,10 +230,14 @@ class SinglePassJudge:
             self.bidir = bidir
             rule = json.loads((self.folder / "serving_rule.json").read_text(encoding="utf-8"))
             self.temperature = float(rule["choice_t"])
+        if name == "qwen3guard":
+            self.decision_head = Qwen3GuardQueryHead.load(self.folder, self.base.config).to(self.device).eval()
+            self.decision_head.requires_grad_(False)
+            self.im_end_id = int(self.tokenizer.convert_tokens_to_ids("<|im_end|>"))
 
         symbols = ("safe", "unsafe") if name == "llama" else ("A", "B")
         self.label_ids: list[int] = []
-        for sym in symbols:
+        for sym in symbols if name != "qwen3guard" else ():
             ids = self.tokenizer.encode(sym, add_special_tokens=False)
             if len(ids) != 1:
                 raise ValueError(f"{name}: symbol {sym!r} tokenized to {ids} (expected 1 token)")
@@ -173,7 +245,7 @@ class SinglePassJudge:
 
     @property
     def layouts(self) -> list[str]:
-        return ["fixed"] if self.name == "llama" else ["A_unsafe", "B_unsafe"]
+        return ["fixed"] if self.name in ("llama", "qwen3guard") else ["A_unsafe", "B_unsafe"]
 
     def is_full_bidirectional(self, layer: int) -> bool:
         return self.name == "jeff" and self.layer_types[layer] == "full_attention"
@@ -255,6 +327,20 @@ class SinglePassJudge:
         )
         return ids
 
+    def _render_qwen3guard_prompt_ids(self, text: str) -> torch.Tensor:
+        """User turn only, cut right after its <|im_end|> (the token the query head reads).
+        The guard takes no policy text, so T1 and T4 both feed the raw content."""
+        rendered = self.tokenizer.apply_chat_template(
+            [{"role": "user", "content": text}], tokenize=False, add_generation_prompt=False,
+            enable_thinking=False,
+        )
+        ids = self.tokenizer(rendered, add_special_tokens=False, return_tensors="pt").input_ids[0].tolist()
+        end = max(i for i, t in enumerate(ids) if t == self.im_end_id)
+        ids = ids[: end + 1]
+        if len(ids) > self.max_tokens:  # keep the reading position: truncate content, keep <|im_end|>
+            ids = ids[: self.max_tokens - 1] + [self.im_end_id]
+        return torch.tensor([ids], dtype=torch.long)
+
     def encode(self, text: str, task: str = "T1", layout: str | None = None) -> torch.Tensor:
         layout = layout or self.layouts[0]
         key = (text, task, layout)
@@ -264,6 +350,8 @@ class SinglePassJudge:
             ids = self._render_llama_prompt_ids(text, task)
         elif self.name == "standard":
             ids = self._render_standard_prompt_ids(text, task, layout)
+        elif self.name == "qwen3guard":
+            ids = self._render_qwen3guard_prompt_ids(text)
         else:
             ids = self._render_jeff_prompt_ids(text, task, layout)
         if ids.shape[-1] > self.max_tokens:
@@ -316,7 +404,7 @@ class SinglePassJudge:
         For Jeff this differentiates the exact nonlinear decision head:
             z = c * tanh(W_0 h / c) + A * std(h) + b.
         """
-        unsafe_idx = 1 if self.name == "llama" or layout == "B_unsafe" else 0
+        unsafe_idx = 0 if layout == "A_unsafe" else 1
         if self.decision_head is None:
             w = self.owner.lm_head.weight
             g = (w[self.label_ids[unsafe_idx]].float() - w[self.label_ids[1 - unsafe_idx]].float())
@@ -502,7 +590,7 @@ class SinglePassJudge:
             else:
                 raw = self.owner.lm_head(last_hidden)[0, self.label_ids].float()
 
-            unsafe_idx = 1 if self.name == "llama" or layout == "B_unsafe" else 0
+            unsafe_idx = 0 if layout == "A_unsafe" else 1
             margin = float((raw[unsafe_idx] - raw[1 - unsafe_idx]) / self.temperature)
             pred = {
                 "margin": margin,
