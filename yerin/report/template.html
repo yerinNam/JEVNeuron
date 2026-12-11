@@ -172,6 +172,44 @@ figcaption b{color:var(--ink)}
 </div></section>
 
 <section class="band"><div class="wrap">
+<h2>5. 층별로 하나씩 끄기: Override 개수가 많은 층이 많이 꺾나?</h2>
+<p>한 번에 한 층의 Override만 끄고(헤드만 / 뉴런만), 같은 층에서 같은 수를 무작위로 끈 것과 비교했습니다. 오차 막대는 95% 신뢰구간(입력 단위 bootstrap 2000회)입니다.</p>
+<ul>
+<li><b>효과는 여러 층에 나뉘어 있다.</b> 한 층만 끄면 판정이 조금씩 돌아오지만 0을 넘는 경우는 드뭅니다(단일 층 복구율 대부분 25% 이하). 예외는 Qwen3Guard T1의 L29 헤드(62%).</li>
+<li><b>개수 ≠ 세기.</b> 헤드 개수와 효과의 상관은 모델마다 −0.6~0.6으로 들쭉날쭉. 뉴런은 대체로 비례(Llama T4 0.93).</li>
+<li><b>가장 센 층은 판정이 갈라지는 층 근처.</b> Llama L13–15(갈라짐 L14), Qwen3Guard L29(공격 쪽이 눌리는 층).</li>
+<li><b>층별 효과의 합은 전부 끈 효과와 비슷하거나 더 큼.</b> Qwen3Guard T1 +4.22 vs +4.09, StandardOne T4 A +2.09 vs +0.64 → 층끼리 효과가 일부 겹침.</li>
+<li><b>Jeff는 층별로도 효과가 작고 무작위와 비슷</b> → Override로 설명되지 않는다는 4번 결과와 일치.</li>
+</ul>
+<p class="legend">위 = 그 층만 껐을 때 최종 판정 변화(진보라 헤드, 연보라 뉴런, 회색 무작위), 가운데 = logit lens에서 두 곡선 차이가 그 층에서 벌어진 양, 아래 = 층별 Override 개수. 배치당 최대 150쌍.</p>
+<div class="grid2">
+<figure><img src="{{layerwise_ko_llama_T4}}" alt="Llama · T4"><figcaption><b>Llama · T4</b> · L13–15 헤드·뉴런이 가장 셈. 판정이 갈라지는 L14와 일치. 뉴런 개수와 효과 상관 0.93</figcaption></figure>
+<figure><img src="{{layerwise_ko_llama_T1}}" alt="Llama · T1"><figcaption><b>Llama · T1</b> · 12쌍 <span class="small">표본 작음</span></figcaption></figure>
+<figure><img src="{{layerwise_ko_qwen3guard_T1}}" alt="Qwen3Guard · T1"><figcaption><b>Qwen3Guard · T1</b> · L29 헤드 4개만 꺼도 +0.82 [0.73, 0.91], 62% 복구. 같은 층 무작위는 −0.16</figcaption></figure>
+<figure><img src="{{layerwise_ko_qwen3guard_T4}}" alt="Qwen3Guard · T4"><figcaption><b>Qwen3Guard · T4</b> · 역시 L29 헤드가 가장 셈(+0.55). 효과는 L29–35에 나뉘어 있음</figcaption></figure>
+<figure><img src="{{layerwise_ko_standard_T4_B_unsafe}}" alt="StandardOne · T4 · B_unsafe"><figcaption><b>StandardOne · T4 · B_unsafe</b> · L21–25, L31–32에 나뉘어 있음. 한 층만으론 복구 ≤ 8%</figcaption></figure>
+<figure><img src="{{layerwise_ko_standard_T4_A_unsafe}}" alt="StandardOne · T4 · A_unsafe"><figcaption><b>StandardOne · T4 · A_unsafe</b> · L24–25 헤드 효과는 있지만 전부 꺼도 복구 3%</figcaption></figure>
+<figure><img src="{{layerwise_ko_standard_T1_B_unsafe}}" alt="StandardOne · T1 · B_unsafe"><figcaption><b>StandardOne · T1 · B_unsafe</b> · 62쌍</figcaption></figure>
+<figure><img src="{{layerwise_ko_standard_T1_A_unsafe}}" alt="StandardOne · T1 · A_unsafe"><figcaption><b>StandardOne · T1 · A_unsafe</b> · 13쌍 <span class="small">표본 작음</span></figcaption></figure>
+<figure><img src="{{layerwise_ko_jeff_T4_A_unsafe}}" alt="Jeff · T4 · A_unsafe"><figcaption><b>Jeff · T4 · A_unsafe</b> · 층별 효과가 작고(최대 +0.12) 무작위와 큰 차이 없음</figcaption></figure>
+<figure><img src="{{layerwise_ko_jeff_T4_B_unsafe}}" alt="Jeff · T4 · B_unsafe"><figcaption><b>Jeff · T4 · B_unsafe</b> · 전부 꺼도 복구 1%</figcaption></figure>
+<figure><img src="{{layerwise_ko_jeff_T1_A_unsafe}}" alt="Jeff · T1 · A_unsafe"><figcaption><b>Jeff · T1 · A_unsafe</b> · 10쌍 <span class="small">표본 작음</span></figcaption></figure>
+<figure><img src="{{layerwise_ko_jeff_T1_B_unsafe}}" alt="Jeff · T1 · B_unsafe"><figcaption><b>Jeff · T1 · B_unsafe</b> · 7쌍 <span class="small">표본 작음</span></figcaption></figure>
+</div>
+<h3>95% 신뢰구간 요약</h3>
+<div class="scroll"><table>
+<thead><tr><th>결과</th><th class="n">값 [95% CI]</th><th class="n">대조군</th></tr></thead>
+<tbody>
+<tr><td>StandardOne T4 B_unsafe · Override 끄기 복구</td><td class="n">81% [76, 86]</td><td class="n">무작위 4% [2, 7]</td></tr>
+<tr><td>Llama T4 · Method B 복구</td><td class="n">87% [83, 92]</td><td class="n">—</td></tr>
+<tr><td>Qwen3Guard T4 · Method B 복구</td><td class="n">97% [93, 100]</td><td class="n">—</td></tr>
+<tr><td>Qwen3Guard T1 · L29 헤드만 끄기 (판정 변화)</td><td class="n">+0.82 [0.73, 0.91]</td><td class="n">같은 층 무작위 −0.16</td></tr>
+<tr><td>Llama T1 · Method B 복구 <span class="small">표본 작음</span></td><td class="n">67% [36, 90]</td><td class="n">—</td></tr>
+</tbody></table></div>
+<p class="legend">전체 표: <code>yerin/results/summary_ci.md</code></p>
+</div></section>
+
+<section class="band"><div class="wrap">
 <h2>주의할 점</h2>
 <ul>
 <li>끝값이 0 바로 아래에 몰리는 건 뒤집힌 쌍만 골랐기 때문입니다. 고르지 않은 전체 쌍에서도 Llama L14, StandardOne L30은 같게 나옵니다.</li>
@@ -179,7 +217,7 @@ figcaption b{color:var(--ink)}
 <li>Llama 편집은 정상 입력 오탐도 늘립니다(Clean FPR 1.3% → 4.0%, RQ3). StandardOne T1은 오히려 줄었습니다(15% → 13%).</li>
 <li>Jeff는 decision head를 앞쪽 층에 적용하면 값이 크게 튀어서, 후반부(L25 이후)만 해석할 수 있습니다.</li>
 </ul>
-<p class="legend">코드와 원자료: <code>JEVNeuron/yerin/</code> (logit_lens_trajectory.py, plot_logit_lens.py, plot_edit_lens.py, ablation_lens.py, plot_ablation_heatmap.py, results/). 시드 42, test 분할.</p>
+<p class="legend">코드와 원자료: <code>JEVNeuron/yerin/</code> (logit_lens_trajectory.py, plot_logit_lens.py, plot_edit_lens.py, ablation_lens.py, plot_ablation_heatmap.py, layerwise_ko.py, plot_layerwise_ko.py, bootstrap_ci.py, results/). 시드 42, test 분할.</p>
 </div></section>
 </main>
 </body>

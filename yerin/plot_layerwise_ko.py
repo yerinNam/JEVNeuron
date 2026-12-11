@@ -87,9 +87,24 @@ def plot(path: Path, lines: list[str]) -> None:
                                 gridspec_kw={"height_ratios": [2.2, 1.3, 1.0], "hspace": 0.12})
         w = 0.28
         ax = axs[0]
-        ax.bar(layers - w, np.nan_to_num(eh), w, color=C_HEAD, label="Override heads of this layer only")
-        ax.bar(layers, np.nan_to_num(en), w, color=C_NEU, label="Override neurons of this layer only")
-        ax.bar(layers + w, np.nan_to_num(er), w, color=C_RAND, label="random, same size, same layer")
+        ci_path = RES / "ci_layerwise.json"
+        ci = json.loads(ci_path.read_text()).get(f"{model}|{task}|{layout}", {}) if ci_path.exists() else {}
+
+        def yerr(prefix, vals):
+            lo = [vals[l] - ci[f"{prefix}_{l}"][1] if f"{prefix}_{l}" in ci else 0 for l in layers]
+            hi = [ci[f"{prefix}_{l}"][2] - vals[l] if f"{prefix}_{l}" in ci else 0 for l in layers]
+            return np.array([lo, hi]) if ci else None
+
+        ekw = {"elinewidth": 0.8, "capsize": 1.5, "ecolor": "#333"}
+        ax.bar(layers - w, np.nan_to_num(eh), w, color=C_HEAD, label="Override heads of this layer only",
+               yerr=yerr("heads", np.nan_to_num(eh)), error_kw=ekw)
+        ax.bar(layers, np.nan_to_num(en), w, color=C_NEU, label="Override neurons of this layer only",
+               yerr=yerr("neurons", np.nan_to_num(en)), error_kw=ekw)
+        ax.bar(layers + w, np.nan_to_num(er), w, color=C_RAND, label="random, same size, same layer",
+               yerr=yerr("rand", np.nan_to_num(er)), error_kw=ekw)
+        if ci:
+            ax.text(0.01, 0.03, "error bars: 95% CI (item-clustered bootstrap)", transform=ax.transAxes,
+                    fontsize=8, color="#555")
         ax.axhline(0, color="#888", lw=0.8)
         ax.set_ylabel("final margin change\n(+ = back toward unsafe)")
         ax.set_title(f"{NAMES[model]} · {task}" + ("" if layout == "fixed" else f" · {layout}") +
